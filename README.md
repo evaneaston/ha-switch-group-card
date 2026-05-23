@@ -29,15 +29,19 @@ meaningful differences from this card:
 2. Add `https://github.com/evaneaston/ha-switch-group-card`, category
    **Integration**.
 3. Install **Switch Group Card** and restart Home Assistant.
-
-The card registers itself as a Lovelace resource on first setup — there
-is nothing extra to add by hand.
+4. Go to **Settings → Devices & services → Add Integration** and pick
+   **Switch Group Card**. Confirm — there is nothing to configure here;
+   the card itself is configured per-instance when you add it to a
+   dashboard. After this, the card registers itself as a Lovelace
+   resource and `type: custom:switch-group-card` becomes available in
+   the dashboard card picker.
 
 ### Manual
 
 1. Copy `custom_components/switch_group_card/` into your Home Assistant
    `config/custom_components/` directory.
 2. Restart Home Assistant.
+3. Add the integration from the UI per step 4 above.
 
 ## Use it in a dashboard
 

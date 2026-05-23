@@ -1,9 +1,10 @@
 """Switch Group Card — registers the bundled JS as a Lovelace resource.
 
-This integration has no entities and no config flow. Its sole job is making
-the bundled card JS available to the frontend. The registration is idempotent
-across reloads, so multiple instances of the integration domain (which can't
-happen here, but mirrors the extendable-timer pattern for safety) won't race.
+This integration has no entities. Its sole job is making the bundled card
+JS available to the frontend. Setup is config-flow based so HACS users
+get a UI install path (rather than needing a `switch_group_card:` entry
+in configuration.yaml); the YAML form is still accepted and transparently
+migrated to a config entry via async_step_import.
 
 The Lovelace resource URL carries a ?v=<version> query string sourced from
 manifest.json. Bumping the manifest version on a card change forces every
@@ -16,6 +17,7 @@ import logging
 
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.typing import ConfigType
@@ -31,7 +33,24 @@ LOVELACE_DOMAIN = "lovelace"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the bundled card on first integration load."""
+    """Migrate a legacy `switch_group_card:` YAML entry into a config entry.
+
+    Before the config-flow conversion the integration was YAML-only, so
+    existing installs may still carry that line. Kick off an import flow
+    on first boot so users don't have to do anything; the line itself can
+    stay (it's a no-op once an entry exists) or be removed when convenient.
+    """
+    if DOMAIN in config:
+        hass.async_create_task(
+            hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": SOURCE_IMPORT}, data={}
+            )
+        )
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Register the bundled card on entry setup. Single-instance by unique_id."""
     hass.data.setdefault(DOMAIN, {})
 
     # Cache-bust the Lovelace resource on every version bump.
@@ -41,6 +60,19 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     await _async_register_static_path_once(hass)
     await _async_ensure_card_loadable(hass, card_url)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload the entry.
+
+    The Lovelace resource and static path are process-global side effects
+    that HA exposes no clean removal APIs for; removing the resource
+    would break dashboards that reference the card type. We accept the
+    leak across reloads — it's bounded (one resource entry per process
+    lifetime) and harmless. Returning True lets HA cleanly drop the entry.
+    """
+    hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
     return True
 
 

@@ -1,3 +1,14 @@
 {
-  "title": "Switch Group Card"
+  "title": "Switch Group Card",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add Switch Group Card",
+        "description": "This registers the `type: custom:switch-group-card` Lovelace card so you can add it to dashboards. There is nothing to configure here — the card itself is configured per-instance when you add it to a dashboard."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Switch Group Card is already set up."
+    }
+  }
 }
