@@ -1,27 +1,19 @@
 // Switch Group Card
-// Renders entities carrying a configured label as a vertical list of toggle
-// rows.
+// Renders a group-like entity's members (its entity_id attribute) as a
+// vertical list of toggle rows.
 
 // eslint-disable-next-line no-unused-vars
 const PLATFORM = "switch_group_card";
 
-// Domains that homeassistant.turn_on / turn_off can dispatch to. The card
-// filters labeled entities to this set — labelling, e.g., a sensor or person
-// won't surface it here because the row's toggle would have nothing to do.
-const SUPPORTED_DOMAINS = new Set(["switch", "input_boolean"]);
-
 // --- Pure helpers (unit-tested in dev/tests/unit/switch_group_card) ---
 
-// Default title from a label. snake_case → "Title Case".
-// v1 is intentionally simple — no all-caps recognition (so qos_schedule
-// becomes "Qos Schedule"). Users override `title` in config if they care.
-export function humanizeLabel(label) {
-  if (!label || typeof label !== "string") return "";
-  return label
-    .split("_")
-    .filter((s) => s.length > 0)
-    .map((s) => s[0].toUpperCase() + s.slice(1).toLowerCase())
-    .join(" ");
+// Extract a group-like entity's member list. Returns null when the state
+// object is missing or carries no entity_id list attribute — the caller
+// renders a "not a group entity" status for that case.
+export function membersFromState(stateObj) {
+  const list = stateObj?.attributes?.entity_id;
+  if (!Array.isArray(list)) return null;
+  return list.filter((e) => typeof e === "string");
 }
 
 // Derive the master toggle state from member entity states.
@@ -43,20 +35,6 @@ export function deriveMasterState(memberStates) {
   return "off";
 }
 
-// Extract the label strings from a radio_switch_group config_entries/get response.
-// Each matching entry has title "Radio Switch Group: <label>". Returns a Set of
-// label strings. Safe to call with null / undefined (returns empty Set).
-export function extractRadioGroupLabels(entries) {
-  const labels = new Set();
-  const PREFIX = "Radio Switch Group: ";
-  for (const entry of entries ?? []) {
-    if (typeof entry.title === "string" && entry.title.startsWith(PREFIX)) {
-      labels.add(entry.title.slice(PREFIX.length));
-    }
-  }
-  return labels;
-}
-
 // --- Card class ---
 
 class SwitchGroupCard extends HTMLElement {
@@ -73,7 +51,7 @@ class SwitchGroupCard extends HTMLElement {
   }
 
   static getStubConfig() {
-    return { type: "custom:switch-group-card", label: "" };
+    return { type: "custom:switch-group-card", group: "" };
   }
 
   setConfig(config) {
@@ -81,7 +59,7 @@ class SwitchGroupCard extends HTMLElement {
     // softly and render an error-shaped card if the config is unusable.
     const cfg = config || {};
     this._config = {
-      label: typeof cfg.label === "string" ? cfg.label : "",
+      group: typeof cfg.group === "string" ? cfg.group : "",
       title: typeof cfg.title === "string" ? cfg.title : null,
       name_template: typeof cfg.name_template === "string" ? cfg.name_template : null,
       exclude: Array.isArray(cfg.exclude) ? cfg.exclude.slice() : [],
@@ -108,21 +86,21 @@ class SwitchGroupCard extends HTMLElement {
     if (!this._renderedShell) {
       this._renderShell();
     }
-
-    const members = this._resolveMembers();
     const rowsContainer = this.shadowRoot.querySelector(".rows");
-
-    if (!members) {
-      // hass not yet ready — leave the placeholder.
+    if (!this._hass || !this._hass.states) {
       rowsContainer.innerHTML = `<div class="status">Loading...</div>`;
       return;
     }
 
-    if (members.length === 0) {
-      rowsContainer.innerHTML = `<div class="status">No entities labeled <code>${this._config.label}</code></div>`;
+    this._updateTitle();
+
+    const resolved = this._resolveMembers();
+    if (resolved.status !== "ok") {
+      rowsContainer.innerHTML = `<div class="status">${resolved.message}</div>`;
       this._updateMasterVisibility(false);
       return;
     }
+    const members = resolved.members;
 
     // Refresh template subscriptions if the member set changed.
     const memberIdsKey = members.join(",");
@@ -135,6 +113,13 @@ class SwitchGroupCard extends HTMLElement {
     this._updateMasterToggle(members);
 
     rowsContainer.innerHTML = this._renderRows(members);
+  }
+
+  _updateTitle() {
+    const header = this.shadowRoot.querySelector(".card-header .name");
+    if (!header) return;
+    const friendly = this._hass.states[this._config.group]?.attributes?.friendly_name;
+    header.textContent = this._config.title || friendly || this._config.group || "Switch Group";
   }
 
   _updateMasterVisibility(visible) {
@@ -162,7 +147,8 @@ class SwitchGroupCard extends HTMLElement {
         const state = hass.states[id];
         // Each row reflects ITS OWN entity's on/off state. The card is a
         // plain switch group; "at most one on" enforcement (if any) comes
-        // from the radio_switch_group integration, not from the card itself.
+        // from the group entity's own semantics (e.g. a radio-mode smart
+        // group), not from the card itself.
         const isOn = state.state === "on";
         const name = this._renderedNames?.[id] || state.attributes.friendly_name || id;
         const icon = state.attributes.icon || "mdi:toggle-switch-outline";
@@ -181,36 +167,45 @@ class SwitchGroupCard extends HTMLElement {
   _resolveMembers() {
     const hass = this._hass;
     const cfg = this._config;
-    if (!hass || !hass.entities || !hass.states) return null;
-    if (!cfg.label) return [];
-
+    if (!cfg.group) {
+      return { status: "error", message: "No group configured" };
+    }
+    const groupState = hass.states[cfg.group];
+    if (!groupState) {
+      return {
+        status: "error",
+        message: `Entity <code>${cfg.group}</code> not found`,
+      };
+    }
+    const listed = membersFromState(groupState);
+    if (listed === null) {
+      return {
+        status: "error",
+        message: `<code>${cfg.group}</code> is not a group entity`,
+      };
+    }
     const excluded = new Set(cfg.exclude);
-    const matched = [];
-    for (const [entityId, reg] of Object.entries(hass.entities)) {
-      if (excluded.has(entityId)) continue;
-      const labels = reg.labels || [];
-      if (!labels.includes(cfg.label)) continue;
-      if (!hass.states[entityId]) continue;
-      // Match the supported domains. Label can be applied to anything (a
-      // sensor, automation, person, etc.) but the row's toggle only makes
-      // sense for entities that respond to turn_on / turn_off.
-      const domain = entityId.split(".", 1)[0];
-      if (!SUPPORTED_DOMAINS.has(domain)) continue;
-      matched.push(entityId);
+    // Skip members without a state object — group attributes can briefly
+    // reference stale ids around registry changes.
+    const matched = listed.filter((id) => !excluded.has(id) && hass.states[id]);
+    if (matched.length === 0) {
+      return { status: "error", message: "Group has no members" };
     }
 
-    if (cfg.sort === "none") return matched;
-    if (cfg.sort === "entity_id") return matched.sort();
-    // default: friendly_name
-    return matched.sort((a, b) => {
-      const an = hass.states[a].attributes.friendly_name || a;
-      const bn = hass.states[b].attributes.friendly_name || b;
-      return an.localeCompare(bn);
-    });
+    let sorted = matched;
+    if (cfg.sort === "entity_id") sorted = [...matched].sort();
+    else if (cfg.sort !== "none") {
+      sorted = [...matched].sort((a, b) => {
+        const an = hass.states[a].attributes.friendly_name || a;
+        const bn = hass.states[b].attributes.friendly_name || b;
+        return an.localeCompare(bn);
+      });
+    }
+    return { status: "ok", members: sorted };
   }
 
   _renderShell() {
-    const title = this._config.title || humanizeLabel(this._config.label) || "Switch Group";
+    const title = this._config.title || this._config.group || "Switch Group";
     const masterMarkup = this._config.show_master_toggle
       ? `<span class="master-toggle" role="switch" tabindex="0" aria-checked="false">
            <span class="master-track"><span class="master-thumb"></span></span>
@@ -336,21 +331,20 @@ class SwitchGroupCard extends HTMLElement {
   }
 
   _toggleAll() {
-    if (!this._hass || !this._config) return;
+    if (!this._hass || !this._config?.group) return;
     const master = this.shadowRoot.querySelector(".master-toggle");
     if (!master) return;
     const aria = master.getAttribute("aria-checked");
-    // mixed or on → turn all off; off → turn all on.
+    // mixed or on → turn the group off; off → turn it on.
     const action = aria === "false" ? "turn_on" : "turn_off";
-    const members = this._resolveMembers() || [];
-    for (const entityId of members) {
-      this._hass.callService("homeassistant", action, { entity_id: entityId });
-    }
+    this._hass.callService("homeassistant", action, {
+      entity_id: this._config.group,
+    });
   }
 
-  // Toggle the entity's state. If the radio_switch_group integration enforces
-  // radio semantics, it observes the resulting state change and reconciles the
-  // rest. The card just calls turn_on / turn_off.
+  // Toggle the entity's state. If the group entity enforces radio semantics
+  // (e.g. a radio-mode smart group), it observes the resulting state change
+  // and reconciles the rest. The card just calls turn_on / turn_off.
   _toggle(entityId) {
     if (!this._hass || !entityId) return;
     const state = this._hass.states[entityId]?.state;
@@ -425,14 +419,18 @@ if (!window.customCards.some((c) => c.type === "switch-group-card")) {
   window.customCards.push({
     type: "switch-group-card",
     name: "Switch Group",
-    description: "Vertical list of switches filtered by label.",
+    description: "Vertical list of a group entity's members with a tri-state master toggle.",
   });
 }
 
 // --- Visual editor ---
 
 const EDITOR_SCHEMA = [
-  { name: "label", required: true, selector: { label: {} } },
+  {
+    name: "group",
+    required: true,
+    selector: { entity: { domain: ["switch", "group", "light", "fan"] } },
+  },
   { name: "title", selector: { text: {} } },
   { name: "name_template", selector: { template: {} } },
   { name: "exclude", selector: { entity: { multiple: true } } },
@@ -457,8 +455,6 @@ class SwitchGroupCardEditor extends HTMLElement {
     super();
     this._hass = null;
     this._config = null;
-    this._radioConflict = false;
-    this._lastQueriedLabel = null;
   }
 
   setConfig(config) {
@@ -467,55 +463,12 @@ class SwitchGroupCardEditor extends HTMLElement {
   }
 
   set hass(hass) {
-    const isFirst = this._hass === null;
     this._hass = hass;
-    // Re-query on first hass set; label changes are caught in _render via
-    // _lastQueriedLabel tracking.
-    if (isFirst) {
-      this._checkRadioConflict();
-    }
-    this._render();
-  }
-
-  async _checkRadioConflict() {
-    if (!this._hass || !this._config?.label) {
-      this._radioConflict = false;
-      return;
-    }
-    const label = this._config.label;
-    this._lastQueriedLabel = label;
-    try {
-      // HA 2026.4.x rejects `domain_list`; the param name is the singular
-      // `domain` here. Empirically verified against this dev container.
-      const entries = await this._hass.connection.sendMessagePromise({
-        type: "config_entries/get",
-        domain: "radio_switch_group",
-      });
-      // Re-check label hasn't changed while we awaited.
-      if (this._config.label !== label) return;
-      const radioLabels = extractRadioGroupLabels(entries);
-      this._radioConflict = radioLabels.has(label);
-    } catch {
-      // If the WS query fails (e.g. integration not installed), assume no conflict.
-      this._radioConflict = false;
-    }
     this._render();
   }
 
   _render() {
     if (!this._hass || !this._config) return;
-
-    // Re-query when the label changes.
-    const currentLabel = this._config.label;
-    if (currentLabel && currentLabel !== this._lastQueriedLabel) {
-      this._checkRadioConflict();
-      // _checkRadioConflict will call _render again once complete; continue
-      // rendering now with the stale (safe) _radioConflict value.
-    } else if (!currentLabel) {
-      // Label cleared — reset conflict state without re-querying.
-      this._radioConflict = false;
-      this._lastQueriedLabel = null;
-    }
 
     if (!this._form) {
       this._form = document.createElement("ha-form");
@@ -527,7 +480,7 @@ class SwitchGroupCardEditor extends HTMLElement {
     this._form.data = this._config;
     this._form.computeLabel = (s) =>
       ({
-        label: "Group label",
+        group: "Group entity",
         title: "Card title (optional)",
         name_template: "Name template (optional)",
         exclude: "Exclude entities (optional)",
@@ -535,8 +488,9 @@ class SwitchGroupCardEditor extends HTMLElement {
         sort: "Sort order",
       })[s.name] || s.name;
 
-    // Warning: only shown when both conflict detected AND master toggle enabled.
-    if (this._radioConflict && this._config.show_master_toggle) {
+    const mode = this._hass.states[this._config.group]?.attributes?.mode;
+    const radioMode = mode === "at_most_one_on" || mode === "exactly_one_on";
+    if (radioMode && this._config.show_master_toggle) {
       if (!this._warning) {
         this._warning = document.createElement("div");
         Object.assign(this._warning.style, {
@@ -549,14 +503,16 @@ class SwitchGroupCardEditor extends HTMLElement {
         });
         this.insertBefore(this._warning, this._form);
       }
-      // Use textContent to avoid injection — label is a user-controlled string.
+      // textContent building — group id and mode are dynamic strings.
       this._warning.textContent = "";
       const strong = document.createElement("strong");
-      strong.textContent = currentLabel;
+      strong.textContent = this._config.group;
       this._warning.append(
-        "A radio_switch_group integration manages the “",
+        "“",
         strong,
-        "” label — enabling the master toggle here will fight its mutex."
+        `” is a radio-mode group (${mode}) — the master toggle delegates to ` +
+          "the group, so “on” activates the preferred member instead of " +
+          "turning everything on."
       );
       this._warning.style.display = "";
     } else if (this._warning) {

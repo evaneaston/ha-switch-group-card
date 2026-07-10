@@ -1,7 +1,7 @@
 {
   "domain": "switch_group_card",
   "name": "Switch Group Card",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "config_flow": true,
   "documentation": "https://github.com/evaneaston/ha-switch-group-card",
   "issue_tracker": "https://github.com/evaneaston/ha-apps/issues",
