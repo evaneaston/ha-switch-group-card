@@ -1,5 +1,9 @@
 # Changelog
 
+## [v0.2.0]
+
+- switch-group-card: strip device name from member row names
+
 ## [v0.1.0]
 
 - **BREAKING: group-entity membership.** The card now renders the members of a group-like entity (`group: switch.my_group`) — any entity exposing an `entity_id` list attribute (smart groups, native group helpers, old-style groups). The `label:` option is removed; update card configs by pointing them at a group (e.g. a [Smart Group](https://github.com/evaneaston/ha-smart-group) with the same label criteria).

@@ -35,6 +35,30 @@ export function deriveMasterState(memberStates) {
   return "off";
 }
 
+// friendly_name for a has_entity_name entity is "<device> <entity>". HA's
+// own cards strip the device prefix when showing such entities; mirror
+// that (same separators and capitalisation as the frontend's
+// stripPrefixFromEntityName) so rows don't repeat the device name.
+export function stripDeviceName(friendlyName, deviceName) {
+  if (!friendlyName || !deviceName) return friendlyName;
+  const lower = friendlyName.toLowerCase();
+  for (const sep of [" - ", ": ", " "]) {
+    const prefix = `${deviceName}${sep}`.toLowerCase();
+    if (lower.startsWith(prefix)) {
+      const rest = friendlyName.substring(prefix.length).trim();
+      if (rest) return rest[0].toUpperCase() + rest.slice(1);
+    }
+  }
+  return friendlyName;
+}
+
+export function memberDisplayName(hass, entityId) {
+  const friendly = hass.states[entityId]?.attributes?.friendly_name || entityId;
+  const deviceId = hass.entities?.[entityId]?.device_id;
+  const device = deviceId ? hass.devices?.[deviceId] : undefined;
+  return stripDeviceName(friendly, device?.name_by_user || device?.name);
+}
+
 // --- Card class ---
 
 class SwitchGroupCard extends HTMLElement {
@@ -150,7 +174,7 @@ class SwitchGroupCard extends HTMLElement {
         // from the group entity's own semantics (e.g. a radio-mode smart
         // group), not from the card itself.
         const isOn = state.state === "on";
-        const name = this._renderedNames?.[id] || state.attributes.friendly_name || id;
+        const name = this._renderedNames?.[id] || memberDisplayName(hass, id);
         const icon = state.attributes.icon || "mdi:toggle-switch-outline";
         return `
           <div class="row${isOn ? " active" : ""}" data-entity="${id}"
@@ -196,8 +220,8 @@ class SwitchGroupCard extends HTMLElement {
     if (cfg.sort === "entity_id") sorted = [...matched].sort();
     else if (cfg.sort !== "none") {
       sorted = [...matched].sort((a, b) => {
-        const an = hass.states[a].attributes.friendly_name || a;
-        const bn = hass.states[b].attributes.friendly_name || b;
+        const an = memberDisplayName(hass, a);
+        const bn = memberDisplayName(hass, b);
         return an.localeCompare(bn);
       });
     }

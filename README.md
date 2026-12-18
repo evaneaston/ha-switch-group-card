@@ -81,9 +81,14 @@ its `entity_id` attribute becomes the card's rows.
 | `group` | string | (required) | Entity ID of a group-like entity; members come from its `entity_id` attribute. |
 | `title` | string | the group's friendly name | Card title. Falls back to the group's entity ID, then to "Switch Group", if no friendly name is available. |
 | `show_master_toggle` | bool | `false` | When true, render a tri-state master toggle in the card header. |
-| `name_template` | string | none | Jinja template rendered per member; the result replaces the entity's friendly name. Receives `config.entity`. |
+| `name_template` | string | none | Jinja template rendered per member; the result replaces the default row name. Receives `config.entity`. |
 | `exclude` | list of entity IDs | `[]` | Members to hide even if the group includes them. |
 | `sort` | `friendly_name` \| `entity_id` \| `none` | `friendly_name` | Member sort order. |
+
+By default each row shows the member's friendly name with its device's name
+stripped from the front (`kasa-outlet-2 Transformers Lights` → `Transformers
+Lights`), matching how Home Assistant's own cards name device entities.
+`sort: friendly_name` sorts by that displayed name.
 
 If `group` is missing, points at an entity that doesn't exist, points at
 an entity with no `entity_id` list attribute, or resolves to zero members
