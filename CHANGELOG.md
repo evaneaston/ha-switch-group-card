@@ -1,5 +1,9 @@
 # Changelog
 
+## [v0.3.0]
+
+- switch-group-card: make on-row highlighting opt-in (highlight_active)
+
 ## [v0.2.0]
 
 - switch-group-card: strip device name from member row names

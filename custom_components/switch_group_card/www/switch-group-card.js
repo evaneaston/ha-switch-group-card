@@ -89,6 +89,7 @@ class SwitchGroupCard extends HTMLElement {
       exclude: Array.isArray(cfg.exclude) ? cfg.exclude.slice() : [],
       sort: ["friendly_name", "entity_id", "none"].includes(cfg.sort) ? cfg.sort : "friendly_name",
       show_master_toggle: cfg.show_master_toggle === true,
+      highlight_active: cfg.highlight_active === true,
     };
     this._renderedShell = false;
     this.shadowRoot.innerHTML = "";
@@ -236,7 +237,7 @@ class SwitchGroupCard extends HTMLElement {
          </span>`
       : "";
     this.shadowRoot.innerHTML = `
-      <ha-card>
+      <ha-card class="${this._config.highlight_active ? "highlight-active" : ""}">
         <h1 class="card-header">
           <div class="name">${title}</div>
           ${masterMarkup}
@@ -254,11 +255,11 @@ class SwitchGroupCard extends HTMLElement {
           }
           .row:last-child { border-bottom: none; }
           .row:hover, .row:focus-visible { background: var(--secondary-background-color); }
-          .row.active { background: rgb(from var(--state-active-color) r g b / 0.12); }
+          .highlight-active .row.active { background: rgb(from var(--state-active-color) r g b / 0.12); }
           .entity-icon { --mdc-icon-size: 22px; color: var(--secondary-text-color); }
-          .row.active .entity-icon { color: var(--state-active-color); }
+          .highlight-active .row.active .entity-icon { color: var(--state-active-color); }
           .name { flex: 1; font-size: 14px; color: var(--primary-text-color); }
-          .row.active .name { font-weight: 500; }
+          .highlight-active .row.active .name { font-weight: 500; }
           .row-switch { pointer-events: none; }
           .status {
             padding: 16px; color: var(--secondary-text-color); font-style: italic;
@@ -459,6 +460,7 @@ const EDITOR_SCHEMA = [
   { name: "name_template", selector: { template: {} } },
   { name: "exclude", selector: { entity: { multiple: true } } },
   { name: "show_master_toggle", default: false, selector: { boolean: {} } },
+  { name: "highlight_active", default: false, selector: { boolean: {} } },
   {
     name: "sort",
     default: "friendly_name",
@@ -509,6 +511,7 @@ class SwitchGroupCardEditor extends HTMLElement {
         name_template: "Name template (optional)",
         exclude: "Exclude entities (optional)",
         show_master_toggle: "Show master toggle in header",
+        highlight_active: "Highlight rows that are on",
         sort: "Sort order",
       })[s.name] || s.name;
 

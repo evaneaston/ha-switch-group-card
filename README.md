@@ -81,6 +81,7 @@ its `entity_id` attribute becomes the card's rows.
 | `group` | string | (required) | Entity ID of a group-like entity; members come from its `entity_id` attribute. |
 | `title` | string | the group's friendly name | Card title. Falls back to the group's entity ID, then to "Switch Group", if no friendly name is available. |
 | `show_master_toggle` | bool | `false` | When true, render a tri-state master toggle in the card header. |
+| `highlight_active` | bool | `false` | When true, rows that are on get a tinted background, an active-colored icon and a heavier name. Off, only the switch shows the state. |
 | `name_template` | string | none | Jinja template rendered per member; the result replaces the default row name. Receives `config.entity`. |
 | `exclude` | list of entity IDs | `[]` | Members to hide even if the group includes them. |
 | `sort` | `friendly_name` \| `entity_id` \| `none` | `friendly_name` | Member sort order. |
